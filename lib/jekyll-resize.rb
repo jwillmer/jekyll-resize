@@ -5,14 +5,34 @@ module Jekyll
   module Resize
     CACHE_DIR = "cache/resize/"
     HASH_LENGTH = 32
+    # A geometry that ends with "#" (e.g. "1200x630#") asks for exactly that size:
+    # the image is resized to fill it and the overflow is cropped off around the centre.
+    CROP_FLAG = "#"
+    CROP_GEOMETRY = /\A(\d+x\d+)#\z/
 
     # Generate output image filename.
     def _dest_filename(src_path, dest_dir, resize_option, imageFormat)
       base_name = File.basename(src_path, File.extname(src_path))
       options_slug = resize_option.gsub(/[^\da-z]+/i, "")
+      # "#" is dropped by the line above, so name the cropped result apart from the
+      # plain "1200x630" one. No valid geometry contains letters other than "x".
+      options_slug += "crop" if _crop?(resize_option)
       ext = imageFormat && !imageFormat.empty? ? ".#{imageFormat}" : File.extname(src_path)
 
       "#{base_name}_#{options_slug}#{ext}"
+    end
+
+    # Whether the geometry asks for an exact size (resize to fill, then crop).
+    def _crop?(resize_option)
+      resize_option.end_with?(CROP_FLAG)
+    end
+
+    # The "WIDTHxHEIGHT" part of an exact-size geometry such as "1200x630#".
+    def _crop_size(resize_option)
+      match = CROP_GEOMETRY.match(resize_option)
+      raise "Exact-size geometry must be WIDTHxHEIGHT# (e.g. '1200x630#') - got: '#{resize_option}'" unless match
+
+      match[1]
     end
 
     # Build the path strings.
@@ -40,7 +60,18 @@ module Jekyll
       image = MiniMagick::Image.open(src_path)
 
       image.auto_orient
-      image.resize resize_option
+      if _crop?(resize_option)
+        size = _crop_size(resize_option)
+        # One command: gravity only applies to an extent in the same call.
+        image.combine_options do |c|
+          c.resize "#{size}^"
+          c.gravity "center"
+          c.extent size
+          c.repage.+
+        end
+      else
+        image.resize resize_option
+      end
       image.strip
       
       if imageFormat.is_a?(String) && !imageFormat.empty?
@@ -57,7 +88,7 @@ module Jekyll
     # Liquid tag entry-point.
     #
     # param source: e.g. "my-image.jpg"
-    # param options: e.g. "800x800>"
+    # param options: e.g. "800x800>", "800x800>,webp,80" or "1200x630#,jpg,85" (exact size, cropped)
     #
     # return dest_path_rel: Relative path for output file.
     def resize(source, options)

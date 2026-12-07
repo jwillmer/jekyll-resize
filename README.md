@@ -44,6 +44,12 @@ Here we resize an image to max width and max height of 800 pixels:
 {{ "my-image.png" | resize: "800x800>" }}
 ```
 
+Here we produce an image of exactly 1200 by 630 pixels: end the size with `#` and the image is resized to fill it, then the overflow is cropped off around the centre (useful for link-preview images):
+
+```liquid
+{{ "my-image.png" | resize: "1200x630#,jpg,85" }}
+```
+
 That takes care of:
 
 - _generating_ the reduced image.
